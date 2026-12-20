@@ -25,22 +25,18 @@ import {
     FileText
 } from "lucide-react";
 
-// Exam ke hisaab se subject list
-const EXAM_SUBJECT_MAP: Record<string, string[]> = {
-    "SSC GD": ["Maths", "Reasoning", "GK & GS", "Hindi / English"],
-    "Railway (NTPC/Group D)": ["Maths", "Reasoning", "General Science", "Current Affairs"],
-};
+import {
+    ALL_VIDEO_EXAMS,
+    extractYoutubeId,
+    getSubjectsForVideoExam,
+} from "@/lib/video-utils";
 
-// ⚠️ ADMIN SECURITY: Yahan apna email daal sakte hain
-const ADMIN_EMAILS = ["shanusharma@gmail.com", "admin@sonilearn.in"];
-
-// YouTube Link ya Video ID se 11-digit clean ID nikaalne ka helper
-function extractYouTubeId(urlOrId: string): string {
-    const clean = urlOrId.trim();
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
-    const match = clean.match(regExp);
-    return match && match[2].length === 11 ? match[2] : clean;
-}
+// ⚠️ ADMIN SECURITY: Sirf authorized admin emails hi video upload/delete kar sakte hain
+const ADMIN_EMAILS = [
+    "supportsonilearn@gmail.com",
+    "shanusharma@gmail.com",
+    "admin@sonilearn.in",
+];
 
 export default function AdminUploadVideoPage() {
     const router = useRouter();
@@ -68,7 +64,7 @@ export default function AdminUploadVideoPage() {
     // Exam change hone par subject auto-adjust
     const handleExamChange = (newExam: string) => {
         setExam(newExam);
-        const subjects = EXAM_SUBJECT_MAP[newExam] || [];
+        const subjects = getSubjectsForVideoExam(newExam);
         if (subjects.length > 0) {
             setSubject(subjects[0]);
         }
@@ -82,12 +78,20 @@ export default function AdminUploadVideoPage() {
                 return;
             }
 
+            const email = (user.email || "").toLowerCase().trim();
+            const allowed = ADMIN_EMAILS.map((e) => e.toLowerCase().trim()).includes(email);
+
             setCurrentUser(user);
-            setIsAdmin(true); // Testing ke liye allowed
+            setIsAdmin(allowed);
             setCheckingAuth(false);
+
+            if (allowed) {
+                fetchVideos();
+            } else {
+                setLoadingList(false);
+            }
         });
 
-        fetchVideos();
         return () => unsub();
     }, [router]);
 
@@ -115,9 +119,9 @@ export default function AdminUploadVideoPage() {
             return;
         }
 
-        const videoId = extractYouTubeId(youtubeInput);
-        if (!videoId || videoId.length < 5) {
-            alert("Kripya valid YouTube Link ya Video ID enter karein.");
+        const videoId = extractYoutubeId(youtubeInput);
+        if (!videoId) {
+            alert("Kripya valid YouTube Link ya 11-character Video ID enter karein.");
             return;
         }
 
@@ -172,6 +176,28 @@ export default function AdminUploadVideoPage() {
         return (
             <div className="min-h-screen bg-slate-50 flex items-center justify-center">
                 <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            </div>
+        );
+    }
+
+    if (!isAdmin) {
+        return (
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+                <div className="max-w-md w-full bg-white border border-rose-200 rounded-3xl p-8 text-center shadow-sm">
+                    <div className="w-14 h-14 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                        <ShieldAlert size={28} />
+                    </div>
+                    <h1 className="text-xl font-black text-slate-900">Access Denied</h1>
+                    <p className="text-xs text-slate-500 mt-2">
+                        Yeh page sirf authorized SoniLearn admin account ke liye hai.
+                    </p>
+                    <button
+                        onClick={() => router.push("/")}
+                        className="mt-6 w-full bg-slate-900 text-white py-3 rounded-xl font-bold text-xs"
+                    >
+                        Back to Dashboard
+                    </button>
+                </div>
             </div>
         );
     }
@@ -261,8 +287,11 @@ export default function AdminUploadVideoPage() {
                                     onChange={(e) => handleExamChange(e.target.value)}
                                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
                                 >
-                                    <option value="SSC GD">SSC GD</option>
-                                    <option value="Railway (NTPC/Group D)">Railway (NTPC/Group D)</option>
+                                    {ALL_VIDEO_EXAMS.map((examName) => (
+                                        <option key={examName} value={examName}>
+                                            {examName}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
 
@@ -275,7 +304,7 @@ export default function AdminUploadVideoPage() {
                                     onChange={(e) => setSubject(e.target.value)}
                                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-xs font-bold text-slate-800 outline-none focus:border-blue-500"
                                 >
-                                    {EXAM_SUBJECT_MAP[exam]?.map((sub) => (
+                                    {getSubjectsForVideoExam(exam).map((sub) => (
                                         <option key={sub} value={sub}>
                                             {sub}
                                         </option>

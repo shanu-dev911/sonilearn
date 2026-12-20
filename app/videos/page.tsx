@@ -4,8 +4,14 @@ export const dynamic = "force-dynamic";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { collection, getDocs, orderBy, query } from "firebase/firestore";
-import { db } from "@/lib/firebase-client";
+import { onAuthStateChanged } from "firebase/auth";
+import { collection, doc, getDoc, getDocs, orderBy, query } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase-client";
+import {
+  doesVideoMatchExam,
+  extractYoutubeId,
+  hasSelectedExam,
+} from "@/lib/video-utils";
 import {
   ArrowLeft,
   BookOpen,
@@ -14,6 +20,7 @@ import {
   FileText,
   Play,
   Sparkles,
+  Target,
   User,
 } from "lucide-react";
 
@@ -29,32 +36,6 @@ interface VideoItem {
   isLatest: boolean;
 }
 
-function extractYoutubeId(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-
-  const input = value.trim();
-  if (/^[\w-]{11}$/.test(input)) return input;
-
-  try {
-    const url = new URL(input.startsWith("http") ? input : `https://${input}`);
-    const hostname = url.hostname.replace(/^www\./, "").toLowerCase();
-    if (!["youtube.com", "m.youtube.com", "youtube-nocookie.com", "youtu.be"].includes(hostname)) {
-      return null;
-    }
-
-    const pathParts = url.pathname.split("/").filter(Boolean);
-    const id =
-      hostname === "youtu.be"
-        ? pathParts[0]
-        : url.searchParams.get("v") ||
-          (["embed", "shorts", "live", "v"].includes(pathParts[0]) ? pathParts[1] : null);
-
-    return id && /^[\w-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 function asText(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value.trim() || fallback : fallback;
 }
@@ -64,10 +45,36 @@ export default function VideosPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [userTargetExam, setUserTargetExam] = useState<string>("");
+  const [authResolved, setAuthResolved] = useState(false);
   const [selectedExam, setSelectedExam] = useState("ALL");
   const [selectedSubject, setSelectedSubject] = useState("ALL");
   const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
   const [openNotesId, setOpenNotesId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      try {
+        if (currentUser) {
+          const userSnap = await getDoc(doc(db, "users", currentUser.uid));
+          const exam = userSnap.exists() ? asText(userSnap.data()?.targetExam) : "";
+          setUserTargetExam(exam);
+          if (hasSelectedExam(exam)) {
+            setSelectedExam(exam);
+          }
+        } else {
+          setUserTargetExam("");
+        }
+      } catch (error) {
+        console.error("Error loading user target exam:", error);
+        setUserTargetExam("");
+      } finally {
+        setAuthResolved(true);
+      }
+    });
+
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -90,7 +97,7 @@ export default function VideosPage() {
             id: document.id,
             title: asText(data.title, "Untitled class"),
             description: asText(data.notes ?? data.summary ?? data.description),
-            exam: asText(data.exam, "Exam prep"),
+            exam: asText(data.exam, "General"),
             subject: asText(data.subject, "General"),
             faculty: asText(data.faculty, "SoniLearn Faculty"),
             duration: asText(data.duration, "Full lecture"),
@@ -101,7 +108,7 @@ export default function VideosPage() {
 
         if (isMounted) setVideos(loadedVideos);
       } catch (error) {
-        console.error("Error loading public video lectures:", error);
+        console.error("Error loading video lectures:", error);
         if (isMounted) setLoadError(true);
       } finally {
         if (isMounted) setLoading(false);
@@ -114,16 +121,32 @@ export default function VideosPage() {
     };
   }, [retryCount]);
 
+  const isLockedToUserExam = hasSelectedExam(userTargetExam);
+
+  // Strictly scope videos to the logged-in student's target exam (no cross-exam mixing!)
+  const examScopedVideos = isLockedToUserExam
+    ? videos.filter((video) => doesVideoMatchExam(video.exam, userTargetExam))
+    : videos;
+
   const examOptions = ["ALL", ...Array.from(new Set(videos.map((video) => video.exam)))];
-  const subjectOptions = ["ALL", ...Array.from(new Set(videos.map((video) => video.subject)))];
-  const filteredVideos = videos.filter((video) => {
-    const matchesExam = selectedExam === "ALL" || video.exam === selectedExam;
-    const matchesSubject = selectedSubject === "ALL" || video.subject === selectedSubject;
-    return matchesExam && matchesSubject;
+
+  const activeExamVideos = isLockedToUserExam
+    ? examScopedVideos
+    : selectedExam === "ALL"
+      ? videos
+      : videos.filter((video) => doesVideoMatchExam(video.exam, selectedExam));
+
+  const subjectOptions = ["ALL", ...Array.from(new Set(activeExamVideos.map((video) => video.subject)))];
+
+  const filteredVideos = activeExamVideos.filter((video) => {
+    return selectedSubject === "ALL" || video.subject === selectedSubject;
   });
-  const featuredVideo = videos.find((video) => video.isLatest) ?? videos[0];
+
+  const featuredVideo =
+    activeExamVideos.find((video) => video.isLatest) ?? activeExamVideos[0] ?? null;
 
   const playVideo = (videoId: string) => setPlayingVideoId(videoId);
+  const isReady = !loading && authResolved;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16 font-sans text-slate-900">
@@ -139,25 +162,51 @@ export default function VideosPage() {
             </Link>
             <div>
               <h1 className="text-base font-black leading-tight text-slate-900">
-                Coaching Video Classes
+                {isLockedToUserExam ? `${userTargetExam} Video Classes` : "Coaching Video Classes"}
               </h1>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Concept &amp; Trick Lectures
+                {isLockedToUserExam
+                  ? `Sirf ${userTargetExam} ke lectures`
+                  : "Concept & Trick Lectures"}
               </p>
             </div>
           </div>
-          <span className="hidden rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-blue-700 sm:inline-flex">
-            Learn at your pace
-          </span>
+
+          {isLockedToUserExam ? (
+            <Link
+              href="/profile"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-blue-700 hover:bg-blue-100 transition"
+            >
+              <Target size={12} /> Change Exam
+            </Link>
+          ) : (
+            <span className="hidden rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-blue-700 sm:inline-flex">
+              Exam-wise lectures
+            </span>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6">
-        {featuredVideo && !loading && (
+        {isReady && isLockedToUserExam && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs">
+            <p className="font-bold text-blue-900">
+              🎯 Showing videos strictly for <span className="font-black">{userTargetExam}</span> — doosre exams ke videos hide kar diye gaye hain.
+            </p>
+            <Link
+              href="/profile"
+              className="font-black text-blue-700 underline hover:text-blue-900 whitespace-nowrap"
+            >
+              Target Exam Badlo
+            </Link>
+          </div>
+        )}
+
+        {featuredVideo && isReady && (
           <section className="relative overflow-hidden rounded-3xl border border-indigo-900/40 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 p-5 text-white shadow-xl sm:p-7">
             <div className="relative z-10 max-w-3xl">
               <span className="mb-3 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-950">
-                <Sparkles size={12} /> Featured class
+                <Sparkles size={12} /> Featured {isLockedToUserExam ? userTargetExam : "class"}
               </span>
               <p className="mb-2 text-xs font-bold text-indigo-200">
                 {featuredVideo.exam} <span className="px-1">•</span> {featuredVideo.subject}
@@ -180,50 +229,55 @@ export default function VideosPage() {
           </section>
         )}
 
-        {!loading && videos.length > 0 && (
+        {isReady && (activeExamVideos.length > 0 || (!isLockedToUserExam && videos.length > 0)) && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {examOptions.map((exam) => (
-                <button
-                  key={exam}
-                  type="button"
-                  onClick={() => {
-                    setSelectedExam(exam);
-                    setSelectedSubject("ALL");
-                  }}
-                  className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                    selectedExam === exam
-                      ? "bg-slate-900 text-white shadow-sm"
-                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {exam === "ALL" ? "All Exams" : exam}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {subjectOptions.map((subject) => (
-                <button
-                  key={subject}
-                  type="button"
-                  onClick={() => setSelectedSubject(subject)}
-                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                    selectedSubject === subject
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {subject === "ALL" ? "All Subjects" : subject}
-                </button>
-              ))}
-            </div>
+            {!isLockedToUserExam && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {examOptions.map((exam) => (
+                  <button
+                    key={exam}
+                    type="button"
+                    onClick={() => {
+                      setSelectedExam(exam);
+                      setSelectedSubject("ALL");
+                    }}
+                    className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      selectedExam === exam
+                        ? "bg-slate-900 text-white shadow-sm"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {exam === "ALL" ? "All Exams" : exam}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {subjectOptions.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {subjectOptions.map((subject) => (
+                  <button
+                    key={subject}
+                    type="button"
+                    onClick={() => setSelectedSubject(subject)}
+                    className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                      selectedSubject === subject
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {subject === "ALL" ? "All Subjects" : subject}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {loading ? (
+        {!isReady ? (
           <div className="py-16 text-center">
             <div className="mx-auto mb-3 h-9 w-9 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-            <p className="text-xs font-bold text-slate-500">Loading video lectures...</p>
+            <p className="text-xs font-bold text-slate-500">Loading your exam classes...</p>
           </div>
         ) : loadError ? (
           <div role="alert" className="rounded-3xl border border-rose-200 bg-white p-10 text-center">
@@ -238,14 +292,36 @@ export default function VideosPage() {
             </button>
           </div>
         ) : filteredVideos.length === 0 ? (
-          <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
-            <BookOpen size={36} className="mx-auto mb-2 text-slate-300" />
-            <h3 className="text-sm font-black text-slate-800">No lectures found</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {videos.length
-                ? "There are no lectures for these filters."
-                : "New lectures will appear here as soon as they are published."}
+          <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center space-y-3">
+            <BookOpen size={36} className="mx-auto text-slate-300" />
+            <h3 className="text-sm font-black text-slate-800">
+              {isLockedToUserExam
+                ? `${userTargetExam} ke liye abhi koi class upload nahi hui hai`
+                : "No lectures found"}
+            </h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {isLockedToUserExam
+                ? `Sirf ${userTargetExam} ke dedicated videos hi yahan dikhenge — doosre exams ke mixed videos nahi dikhaye jaate. Tab tak Daily Practice aur PYQ solve karein.`
+                : videos.length
+                  ? "There are no lectures for these filters."
+                  : "New lectures will appear here as soon as they are published."}
             </p>
+            {isLockedToUserExam && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <Link
+                  href="/daily"
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  Daily Practice Start Karo
+                </Link>
+                <Link
+                  href="/pyq"
+                  className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                >
+                  PYQ Solve Karo
+                </Link>
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">

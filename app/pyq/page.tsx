@@ -34,6 +34,7 @@ import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import { Timer, CheckCircle, ArrowLeft, ArrowRight, Flag, ScrollText, Lock, Crown, Calendar, Layers, Sparkles } from "lucide-react";
 import { checkTrialStatus } from "@/lib/trial-check";
+import TestResultAnalysis from "@/components/TestResultAnalysis";
 
 interface Question {
   id: string;
@@ -48,6 +49,8 @@ interface Question {
   topic?: string;
   year?: string | number;
   shift?: string;
+  explanationEn?: string;
+  explanationHi?: string;
 }
 
 type Phase =
@@ -347,15 +350,15 @@ export default function PYQPage() {
           return;
         }
 
-        // Filter by Year (Checks exact year match if specified)
+        // Filter by Year (Strict match when a specific year is selected)
         const questionYear = String(data.year || "").trim();
-        if (selectedYear !== "All Years" && questionYear && questionYear !== selectedYear) {
+        if (selectedYear !== "All Years" && questionYear !== selectedYear) {
           return;
         }
 
-        // Filter by Shift
+        // Filter by Shift (Strict match when a specific shift is selected)
         const questionShift = String(data.shift || data.shiftName || "").trim();
-        if (selectedShift !== "All Shifts" && questionShift && questionShift !== selectedShift) {
+        if (selectedShift !== "All Shifts" && questionShift !== selectedShift) {
           return;
         }
 
@@ -384,6 +387,8 @@ export default function PYQPage() {
           topic: subject || targetExam,
           year: data.year || selectedYear,
           shift: data.shift || selectedShift,
+          explanationEn: data.explanationEn || data.explanation || "",
+          explanationHi: data.explanationHi || data.explanationHindi || "",
         });
       });
 
@@ -459,6 +464,8 @@ export default function PYQPage() {
           optionsEn: q.optionsEn || q.options || [],
           optionsHi: q.optionsHi || q.options || [],
           correctAnswer: q.answer,
+          explanationEn: q.explanationEn || "",
+          explanationHi: q.explanationHi || "",
           topic: q.topic || targetExam,
           timestamp: serverTimestamp(),
         }];
@@ -689,46 +696,18 @@ export default function PYQPage() {
     }
 
     return (
-      <div className="min-h-screen bg-slate-50/50 flex items-center justify-center p-4 antialiased">
-        <div className="bg-white border border-slate-200/80 rounded-3xl p-8 w-full max-w-lg shadow-xl shadow-slate-200/40 text-center">
-          <div className="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center text-2xl mx-auto mb-5 shadow-sm">
-            📜
-          </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase">
-            PYQ Set Complete
-          </h1>
-          <p className="text-slate-400 mt-1 text-xs font-medium">
-            Performance for <span className="font-bold text-slate-700">{targetExam}</span> ({selectedYear} • {selectedShift}) recorded.
-          </p>
-
-          <div className="bg-slate-50 border border-slate-100 rounded-2xl p-6 mt-6 flex items-center justify-between">
-            <div className="text-left">
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Score</span>
-              <span className="text-sm font-semibold text-slate-500 mt-1 block">Correct Answers</span>
-            </div>
-            <div className="text-right">
-              <h2 className="text-4xl font-black text-indigo-600 tracking-tight">
-                {score} <span className="text-slate-400 text-xs font-bold">/ {questions.length}</span>
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex gap-3 mt-6">
-            <button
-              onClick={() => setPhase("intro")}
-              className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 h-12 rounded-xl font-bold text-xs shadow-sm transition-all uppercase tracking-wider"
-            >
-              New PYQ Set
-            </button>
-            <button
-              onClick={() => (window.location.href = "/leaderboard")}
-              className="flex-1 bg-slate-900 hover:bg-slate-800 text-white h-12 rounded-xl font-bold text-xs shadow-md transition-all uppercase tracking-wider"
-            >
-              Leaderboard
-            </button>
-          </div>
-        </div>
-      </div>
+      <TestResultAnalysis
+        title="PYQ Set Complete"
+        subtitle={`${targetExam} • ${selectedYear} • ${selectedShift}`}
+        questions={questions}
+        answers={answers}
+        score={score}
+        accent="indigo"
+        primaryButtonLabel="New PYQ Set"
+        onPrimaryAction={() => setPhase("intro")}
+        onWeakPractice={() => router.push("/weak")}
+        onSecondaryAction={() => { window.location.href = "/leaderboard"; }}
+      />
     );
   }
 
@@ -850,19 +829,19 @@ export default function PYQPage() {
             )}
             <button
               onClick={nextQuestion}
-              disabled={!answers[current]}
-              className={`flex-1 h-11 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 shadow-sm uppercase tracking-wider ${answers[current]
-                  ? "bg-slate-900 hover:bg-slate-800 text-white"
-                  : "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
-                }`}
+              className="flex-1 h-11 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 shadow-sm uppercase tracking-wider bg-slate-900 hover:bg-slate-800 text-white"
             >
               {current === questions.length - 1 ? (
                 <>
                   <Flag size={13} /> Submit Test
                 </>
+              ) : answers[current] ? (
+                <>
+                  Save &amp; Next <ArrowRight size={13} />
+                </>
               ) : (
                 <>
-                  Next <ArrowRight size={13} />
+                  Skip &amp; Next <ArrowRight size={13} />
                 </>
               )}
             </button>

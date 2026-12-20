@@ -11,6 +11,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, collection, query, where, getDocs, limit, orderBy } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase-client";
 import { checkTrialStatus } from "@/lib/trial-check";
+import { doesVideoMatchExam, extractYoutubeId, hasSelectedExam } from "@/lib/video-utils";
 import {
   Flame,
   Trophy,
@@ -38,6 +39,7 @@ import {
 const WhatsAppButton = loadClientComponent(() => import("@/components/WhatsAppButton"), { ssr: false, loading: () => null });
 const InstallPrompt = loadClientComponent(() => import("@/components/InstallPrompt"), { ssr: false, loading: () => null });
 const UpdatePwaBanner = loadClientComponent(() => import("@/components/UpdatePwaBanner"), { ssr: false, loading: () => null });
+import LandingPage from "@/components/LandingPage";
 
 interface TestAttempt {
   id: string;
@@ -59,30 +61,6 @@ interface DashboardVideo {
   subject: string;
 }
 
-function extractYoutubeId(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const input = value.trim();
-  if (/^[\w-]{11}$/.test(input)) return input;
-
-  try {
-    const url = new URL(input.startsWith("http") ? input : `https://${input}`);
-    const hostname = url.hostname.replace(/^www\./, "").toLowerCase();
-    if (!["youtube.com", "m.youtube.com", "youtube-nocookie.com", "youtu.be"].includes(hostname)) {
-      return null;
-    }
-
-    const pathParts = url.pathname.split("/").filter(Boolean);
-    const id = hostname === "youtu.be"
-      ? pathParts[0]
-      : url.searchParams.get("v") ||
-        (["embed", "shorts", "live", "v"].includes(pathParts[0]) ? pathParts[1] : null);
-
-    return id && /^[\w-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 export default function Dashboard() {
   const [userName, setUserName] = useState("Student");
   const [targetExam, setTargetExam] = useState("Not Set");
@@ -90,6 +68,7 @@ export default function Dashboard() {
   const [userData, setUserData] = useState<any>(null);
   const [showWelcome, setShowWelcome] = useState(false);
   const [loadingUserData, setLoadingUserData] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [latestVideo, setLatestVideo] = useState<DashboardVideo | null>(null);
   const [isLatestVideoPlaying, setIsLatestVideoPlaying] = useState(false);
   const [loadingLatestVideo, setLoadingLatestVideo] = useState(true);
@@ -109,6 +88,14 @@ export default function Dashboard() {
     let isMounted = true;
 
     const fetchLatestVideo = async () => {
+      if (!isAuthenticated || !hasSelectedExam(targetExam)) {
+        if (isMounted) {
+          setLatestVideo(null);
+          setLoadingLatestVideo(false);
+        }
+        return;
+      }
+
       setLoadingLatestVideo(true);
       setIsLatestVideoPlaying(false);
       setLatestVideoLoadError(false);
@@ -117,7 +104,7 @@ export default function Dashboard() {
         const videosQuery = query(
           collection(db, "videos"),
           orderBy("createdAt", "desc"),
-          limit(50),
+          limit(100),
         );
         const snapshot = await getDocs(videosQuery);
         const videos = snapshot.docs.flatMap((videoDoc) => {
@@ -127,6 +114,9 @@ export default function Dashboard() {
           );
           if (!youtubeId) return [];
 
+          const examLabel = typeof data.exam === "string" ? data.exam : "";
+          if (!doesVideoMatchExam(examLabel, targetExam)) return [];
+
           return [{
             id: videoDoc.id,
             youtubeId,
@@ -135,16 +125,12 @@ export default function Dashboard() {
               ? data.faculty
               : typeof data.coachingName === "string" ? data.coachingName : "SoniLearn Faculty",
             duration: typeof data.duration === "string" ? data.duration : "Full lecture",
-            exam: typeof data.exam === "string" ? data.exam : "All Exams",
+            exam: examLabel || targetExam,
             subject: typeof data.subject === "string" ? data.subject : "General",
           }];
         });
-        const target = targetExam.trim().toLowerCase();
-        const matchingVideo = target && target !== "not set"
-          ? videos.find((video) => video.exam.trim().toLowerCase() === target)
-          : undefined;
 
-        if (isMounted) setLatestVideo(matchingVideo ?? videos[0] ?? null);
+        if (isMounted) setLatestVideo(videos[0] ?? null);
       } catch (error) {
         console.error("Error loading dashboard video preview:", error);
         if (isMounted) {
@@ -160,7 +146,7 @@ export default function Dashboard() {
     return () => {
       isMounted = false;
     };
-  }, [targetExam]);
+  }, [isAuthenticated, targetExam]);
 
   const fetchUserDocument = async (currentUser: any) => {
     if (!currentUser) return;
@@ -250,10 +236,12 @@ export default function Dashboard() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
+        setIsAuthenticated(true);
         setLoadingUserData(false);
         void fetchUserDocument(user);
       } else {
-        router.replace("/login");
+        setIsAuthenticated(false);
+        setLoadingUserData(false);
       }
     });
 
@@ -287,6 +275,10 @@ export default function Dashboard() {
         <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
       </div>
     );
+  }
+
+  if (!isAuthenticated) {
+    return <LandingPage />;
   }
 
   return (
@@ -541,10 +533,11 @@ export default function Dashboard() {
                 Jo apne kadmon ki kaabiliyat par vishwas rakhte hain wahi aksar manzil tak pahunchte hain aaj ka ek-ek ghanta tumhari taakat banega🔥
               </p>
             </div>
-            <div className="bg-white/5 border border-white/10 backdrop-blur-md rounded-2xl p-4 min-w-[180px] sm:min-w-[200px] flex flex-col justify-center">
-              <span className="text-[10px] sm:text-xs text-slate-400 font-semibold tracking-wider uppercase">Target Track</span>
+            <Link href="/profile" className="bg-white/5 hover:bg-white/10 transition border border-white/10 backdrop-blur-md rounded-2xl p-4 min-w-[180px] sm:min-w-[200px] flex flex-col justify-center">
+              <span className="text-[10px] sm:text-xs text-slate-400 font-semibold tracking-wider uppercase">Target Exam</span>
               <span className="text-lg sm:text-xl font-black mt-0.5 sm:text-white tracking-tight">{targetExam}</span>
-            </div>
+              <span className="text-[10px] font-bold text-cyan-300 mt-1">Change Exam →</span>
+            </Link>
           </div>
         </div>
 
@@ -584,15 +577,12 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* 🎬 Latest coaching lecture preview */}
+        {/* 🎬 Latest exam-specific coaching lecture preview */}
         <section className="mb-6 overflow-hidden rounded-3xl border border-indigo-900/50 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-4 text-white shadow-xl sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-red-200">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75"></span>
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500"></span>
-              </span>
-              LIVE CLASS
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-blue-200">
+              <Video size={12} />
+              {hasSelectedExam(targetExam) ? `${targetExam} CLASS` : "VIDEO CLASS"}
             </span>
             {latestVideo && (
               <span className="rounded-full border border-indigo-300/20 bg-indigo-400/15 px-2.5 py-1 text-[10px] font-bold text-indigo-100">
@@ -640,10 +630,12 @@ export default function Dashboard() {
               <div className="absolute inset-0 flex items-center justify-center px-6 text-center">
                 <p className="text-sm font-semibold text-slate-300">
                   {loadingLatestVideo
-                    ? "Loading the latest class..."
+                    ? `Loading ${hasSelectedExam(targetExam) ? targetExam : "exam"} class...`
                     : latestVideoLoadError
-                      ? "Could not load the latest class. Please try again later."
-                      : "No coaching classes are available yet."}
+                      ? "Could not load your exam class. Please try again later."
+                      : !hasSelectedExam(targetExam)
+                        ? "Apne profile me target exam select karo taaki sirf usi exam ki classes dikhein."
+                        : `${targetExam} ke liye abhi koi video class upload nahi hui hai. Tab tak Daily Practice aur PYQ solve karo!`}
                 </p>
               </div>
             )}
@@ -699,7 +691,7 @@ export default function Dashboard() {
                 Daily Challenge
               </h3>
               <p className="text-slate-500 text-[11px] sm:text-xs mt-1.5 sm:mt-2 font-medium leading-relaxed">
-                Execute a fresh set of 30 calibrated items daily to measure national placement matrix.
+                Rozana 15-question subject test — turant result, accuracy aur har sawal ka solution.
               </p>
             </div>
           </Link>
@@ -771,7 +763,7 @@ export default function Dashboard() {
                 Current Affairs
               </h3>
               <p className="text-slate-500 text-[11px] sm:text-xs mt-1.5 sm:mt-2 font-medium leading-relaxed">
-                Exam ke liye sabse zaroori 30 current affairs sawal — roz naya update
+                Exam ke liye zaroori 10 latest current affairs sawal — solution aur Hindi/English me.
               </p>
             </div>
           </Link>

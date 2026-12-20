@@ -34,6 +34,7 @@ import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import { Timer, CheckCircle, ArrowLeft, ArrowRight, Flag, BookOpen } from "lucide-react";
 import { getSubjectsForExam } from "@/lib/examSubjects";
+import TestResultAnalysis from "@/components/TestResultAnalysis";
 
 interface Question {
   id: string;
@@ -46,6 +47,8 @@ interface Question {
   answer: string;
   examName?: string;
   topic?: string;
+  explanationEn?: string;
+  explanationHi?: string;
 }
 
 type Phase =
@@ -305,6 +308,8 @@ export default function DailyChallengePage() {
           answer: newCorrectText,
           examName: data.exam || targetExam,
           topic: data.subject || data.topic || targetExam,
+          explanationEn: data.explanationEn || data.explanation || "",
+          explanationHi: data.explanationHi || data.explanationHindi || "",
         });
       });
 
@@ -383,6 +388,8 @@ export default function DailyChallengePage() {
           optionsEn: q.optionsEn || q.options || [],
           optionsHi: q.optionsHi || q.options || [],
           correctAnswer: q.answer,
+          explanationEn: q.explanationEn || "",
+          explanationHi: q.explanationHi || "",
           topic: q.topic || targetExam,
           timestamp: serverTimestamp(),
         }];
@@ -411,7 +418,7 @@ export default function DailyChallengePage() {
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50">
         <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
         <p className="mt-4 text-xs font-bold text-slate-500 uppercase tracking-widest">
-          Calibrating Challenge Nodes...
+          Loading Daily Practice Test...
         </p>
       </div>
     );
@@ -469,7 +476,7 @@ export default function DailyChallengePage() {
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50">
         <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
         <p className="mt-4 text-xs font-bold text-slate-500 uppercase tracking-widest">
-          Securing metric score logs...
+          Saving your score &amp; analysis...
         </p>
       </div>
     );
@@ -492,7 +499,7 @@ export default function DailyChallengePage() {
                 onClick={() => window.location.reload()}
                 className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold"
               >
-                Retry Pipeline Alignment
+                Try Again
               </button>
             </div>
           </div>
@@ -501,46 +508,18 @@ export default function DailyChallengePage() {
     }
 
     return (
-      <div className="min-h-screen bg-slate-50/50 flex items-center justify-center p-4 antialiased">
-        <div className="bg-white border border-slate-200/80 rounded-3xl p-8 w-full max-w-lg shadow-xl shadow-slate-200/40 text-center">
-          <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-2xl mx-auto mb-5 shadow-sm">
-            🏆
-          </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase">
-            Assessment Concluded
-          </h1>
-          <p className="text-slate-400 mt-1 text-xs font-medium">
-            {selectedSubject} performance for <span className="font-bold text-slate-700">{targetExam}</span> recorded.
-          </p>
-
-          <div className="bg-slate-50 border border-slate-100 rounded-2xl p-6 mt-6 flex items-center justify-between">
-            <div className="text-left">
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Evaluation Output</span>
-              <span className="text-sm font-semibold text-slate-500 mt-1 block">Accurate Submissions</span>
-            </div>
-            <div className="text-right">
-              <h2 className="text-4xl font-black text-blue-600 tracking-tight">
-                {score} <span className="text-slate-400 text-xs font-bold">/ {questions.length}</span>
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex gap-3 mt-6">
-            <button
-              onClick={() => setPhase("subject-select")}
-              className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 h-12 rounded-xl font-bold text-xs shadow-sm transition-all uppercase tracking-wider"
-            >
-              Try Another Subject
-            </button>
-            <button
-              onClick={() => (window.location.href = "/leaderboard")}
-              className="flex-1 bg-slate-900 hover:bg-slate-800 text-white h-12 rounded-xl font-bold text-xs shadow-md transition-all uppercase tracking-wider"
-            >
-              Leaderboard
-            </button>
-          </div>
-        </div>
-      </div>
+      <TestResultAnalysis
+        title="Test Result & Analysis"
+        subtitle={`${selectedSubject} • ${targetExam}`}
+        questions={questions}
+        answers={answers}
+        score={score}
+        accent="blue"
+        primaryButtonLabel="Another Subject"
+        onPrimaryAction={() => setPhase("subject-select")}
+        onWeakPractice={() => router.push("/weak")}
+        onSecondaryAction={() => { window.location.href = "/leaderboard"; }}
+      />
     );
   }
 
@@ -599,7 +578,7 @@ export default function DailyChallengePage() {
             </div>
             <div className="bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-xl text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
               <CheckCircle size={12} className="text-blue-500" />
-              <span>{answers.filter(Boolean).length} Synced</span>
+              <span>{answers.filter(Boolean).length} Answered</span>
             </div>
           </div>
 
@@ -664,19 +643,19 @@ export default function DailyChallengePage() {
             )}
             <button
               onClick={nextQuestion}
-              disabled={!answers[current]}
-              className={`flex-1 h-11 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 shadow-sm uppercase tracking-wider ${answers[current]
-                  ? "bg-slate-900 hover:bg-slate-800 text-white"
-                  : "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
-                }`}
+              className="flex-1 h-11 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 shadow-sm uppercase tracking-wider bg-slate-900 hover:bg-slate-800 text-white"
             >
               {current === questions.length - 1 ? (
                 <>
-                  <Flag size={13} /> Complete Calibration
+                  <Flag size={13} /> Submit Test
+                </>
+              ) : answers[current] ? (
+                <>
+                  Save &amp; Next <ArrowRight size={13} />
                 </>
               ) : (
                 <>
-                  Next <ArrowRight size={13} />
+                  Skip &amp; Next <ArrowRight size={13} />
                 </>
               )}
             </button>
@@ -685,7 +664,7 @@ export default function DailyChallengePage() {
 
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm">
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-3.5">
-            Deployment Matrix Map
+            Question Palette
           </span>
           <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
             {questions.slice(0, TOTAL_QUESTIONS).map((_, i) => {

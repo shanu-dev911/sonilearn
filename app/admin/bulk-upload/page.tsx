@@ -2,8 +2,11 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState } from "react";
-import { db } from "@/lib/firebase-client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth, db } from "@/lib/firebase-client";
+import { isAdminEmail } from "@/lib/admin";
 import {
   collection,
   doc,
@@ -12,7 +15,7 @@ import {
   getDocs,
   writeBatch,
 } from "firebase/firestore";
-import { UploadCloud, CheckCircle2, XCircle, Loader2, Eye, Pencil, FileText, Trash2 } from "lucide-react";
+import { UploadCloud, CheckCircle2, XCircle, Loader2, Eye, Pencil, FileText, Trash2, ShieldAlert } from "lucide-react";
 
 const EXAMS = ["SSC CGL", "SSC CHSL", "SSC MTS", "SSC GD", "SSC CPO", "SSC Stenographer", "SSC JE", "RRB NTPC", "RRB Group D", "RRB ALP", "RRB Technician", "RRB JE", "RRB Paramedical"];
 const SUBJECTS = ["General Awareness", "General Intelligence & Reasoning", "General Science", "Mathematics", "English Comprehension"];
@@ -29,6 +32,10 @@ function shuffleOptions(array: string[]) {
 }
 
 export default function BulkUploadPage() {
+  const router = useRouter();
+  const [checkingAdmin, setCheckingAdmin] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+
   const [jsonInput, setJsonInput] = useState("");
   const [parsedQuestions, setParsedQuestions] = useState<any[]>([]);
   const [previewMode, setPreviewMode] = useState(false);
@@ -56,6 +63,18 @@ export default function BulkUploadPage() {
     shift: SHIFTS[0],
     subject: SUBJECTS[0],
   });
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        router.push("/login");
+        return;
+      }
+      setIsAdmin(isAdminEmail(user.email));
+      setCheckingAdmin(false);
+    });
+    return () => unsub();
+  }, [router]);
 
   // 🎯 STEP 1 — PARSE & PREVIEW
   const handlePreview = () => {
@@ -303,6 +322,36 @@ export default function BulkUploadPage() {
   };
 
   const percent = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
+
+  if (checkingAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="animate-spin text-blue-600" size={32} />
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-3xl p-8 text-center shadow-sm">
+          <div className="w-14 h-14 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <ShieldAlert size={28} />
+          </div>
+          <h1 className="text-xl font-black text-slate-900">Access Denied</h1>
+          <p className="text-xs text-slate-500 mt-2">
+            Yeh bulk upload page sirf authorized SoniLearn admin ke liye hai.
+          </p>
+          <button
+            onClick={() => router.push("/")}
+            className="mt-6 w-full bg-slate-900 text-white py-3 rounded-xl font-bold text-xs"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // ==========================================
   // 🎯 PREVIEW MODE UI

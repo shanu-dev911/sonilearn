@@ -10,24 +10,23 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.sonilearn.in'),
   title: {
-    default: 'SoniLearn - Daily Challenge, Battleground, PYQ & Current Affairs',
+    default: 'SoniLearn - SSC & Railway Mock Tests, PYQ & Bilingual Practice Sets',
     template: '%s | SoniLearn',
   },
-  description: 'Prepare smarter with SoniLearn Daily Challenges, Warrior Battleground competitions, All India Leaderboard, PYQ, Weak Practice, Quick Practice, and Daily Current Affairs.',
+  description: 'Crack SSC GD, SSC CGL, SSC CHSL, SSC MTS, RRB NTPC & Group D with daily practice tests, PYQ sets, Hindi & English solutions, weak topic revision, and exam-wise video classes at ₹49/month.',
   keywords: [
     'SoniLearn',
-    'Daily Challenge',
-    'Daily Challenges and Streaks',
-    'Warrior Battleground',
-    'Live Quiz Battle',
-    'All India Leaderboard',
-    'Previous Year Questions',
-    'PYQ Practice',
-    'Weak Practice',
-    'Quick Practice',
-    'Daily Current Affairs',
+    'SSC GD mock test in Hindi',
+    'SSC CGL practice set',
+    'SSC CHSL PYQ',
+    'RRB NTPC mock test',
+    'RRB Group D practice set',
+    'bilingual mock test Hindi English',
+    'previous year questions SSC Railway',
+    'daily current affairs quiz Hindi',
+    'weak topic practice SSC',
   ],
-  authors: [{ name: 'SoniLearn Team' }],
+  authors: [{ name: 'Shanu Sharma - SoniLearn' }],
   icons: {
     icon: [
       { url: '/icon-192x192.png', type: 'image/png', sizes: '192x192' },
@@ -39,8 +38,8 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: 'SoniLearn - Daily Challenge, Warrior Battleground & PYQ',
-    description: 'Take daily challenges, compete in Warrior Battleground, climb the All India Leaderboard, practice PYQ and weak topics, and read current affairs.',
+    title: 'SoniLearn - SSC & Railway Bilingual Practice Tests & PYQ',
+    description: 'Try a free demo test without login! Daily 15-Q practice sets, PYQ with Hindi & English solutions, weak topic revision, and exam-wise classes for SSC & RRB exams.',
     url: 'https://www.sonilearn.in',
     siteName: 'SoniLearn',
     images: [

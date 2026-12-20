@@ -75,7 +75,7 @@ export default function PremiumPage() {
                     }
                 }
             } else {
-                router.push("/?upgraded=true");
+                router.push("/login?redirect=/premium");
             }
             setLoading(false);
         });
@@ -226,13 +226,13 @@ export default function PremiumPage() {
     };
 
     const features = [
-        { icon: Zap, text: " Warrior Battle Ground ", desc: "No cooling-down period between assessment cycles." },
-        { icon: Trophy, text: "All India Leaderboard Matrix", desc: "Compare target scores across live peer metrics." },
-        { icon: ScrollText, text: "PYQ Practice", desc: "Previous year mixed questions across every subject with instant review." },
-        { icon: Newspaper, text: "Current Affairs", desc: "Stay updated with a dedicated set of 20 high-yield current affairs questions." },
-        { icon: BarChart3, text: "Weak Topic Performance Analysis", desc: "Isolate structural evaluation errors instantly." },
-        { icon: ShieldCheck, text: "100% Ad-Free Experience", desc: "Zero telemetry distraction during test execution." },
-        { icon: CheckCircle2, text: "Daily Premium Challenge Access", desc: "Execute hyper-focused exclusive daily items." },
+        { icon: Zap, text: "Unlimited Warrior Battle", desc: "Bina kisi limit ke high-level Maths & Reasoning practice karo." },
+        { icon: Trophy, text: "All India Leaderboard Rank", desc: "Poore India ke students ke beech apni real rank dekho." },
+        { icon: ScrollText, text: "PYQ Sets + Solutions", desc: "Previous year questions ke saath poora answer key aur explanation." },
+        { icon: Newspaper, text: "Daily Current Affairs", desc: "Exam ke liye sabse zaroori 10 latest current affairs sawal solution ke saath." },
+        { icon: BarChart3, text: "Weak Topic Analysis", desc: "Har galat sawal alag save hota hai taaki wahi topics revise kar sako." },
+        { icon: ShieldCheck, text: "100% Ad-Free Study", desc: "Test ke dauran koi ad ya distraction nahi." },
+        { icon: CheckCircle2, text: "Daily Practice Challenge", desc: "Rozana 15-question fresh test, accuracy % aur instant review." },
     ];
 
     if (loading) {
@@ -474,7 +474,7 @@ export default function PremiumPage() {
                                     <span>🎉</span> Instant Full Unlock
                                 </p>
                                 <p className="text-slate-600 text-xs mt-1.5 font-medium leading-relaxed">
-                                    Complete feature deployment unlocks immediately for {selectedPlan.validityDays} days. No restrictions.
+                                    Payment ke turant baad sabhi tests, solutions aur features {selectedPlan.validityDays} dino ke liye unlock ho jaate hain.
                                 </p>
                             </div>
 
@@ -509,9 +509,9 @@ export default function PremiumPage() {
                         className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-md flex flex-col justify-between"
                     >
                         <div>
-                            <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest block mb-1">Architecture Features</span>
-                            <h3 className="text-xl font-black text-slate-900 tracking-tight">Included Architecture Matrix</h3>
-                            <p className="text-slate-400 text-xs mt-0.5 font-medium">Enterprise tools engineered for modern scaling.</p>
+                            <span className="text-[10px] text-blue-600 font-black uppercase tracking-widest block mb-1">What You Get</span>
+                            <h3 className="text-xl font-black text-slate-900 tracking-tight">SoniLearn Pass me Kya Milega</h3>
+                            <p className="text-slate-500 text-xs mt-0.5 font-medium">SSC aur Railway exams ki smart preparation — ek hi pass me.</p>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-6">
                                 {features.map((item, i) => {
