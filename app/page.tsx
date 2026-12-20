@@ -502,16 +502,16 @@ export default function Dashboard() {
         )}
 
         {!isPremium && trialStatus && !trialStatus.isTrialActive && (
-          <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 mb-4 flex items-center justify-between gap-3">
-            <p className="text-rose-700 text-xs sm:text-sm font-bold">
-              ⏰ Your free trial has ended
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 mb-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-amber-900 text-xs sm:text-sm font-bold">
+              🎁 Free Mode Active: Roz 1 Daily Test, 1 PYQ, 1 CA &amp; Sunday Live Exam FREE · Unlimited + Weak Bank unlock karo
             </p>
             <Link
               href="/premium"
               prefetch={true}
-              className="bg-rose-600 text-white text-xs font-black px-3 py-1.5 rounded-lg flex-shrink-0"
+              className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-black px-3.5 py-1.5 rounded-lg flex-shrink-0 transition"
             >
-              Upgrade — ₹49
+              Unlock — ₹49/mo
             </Link>
           </div>
         )}

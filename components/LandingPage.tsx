@@ -94,8 +94,8 @@ const FEATURES = [
 
 const FAQS = [
   {
-    q: "Kya pehle free me test try kar sakte hain?",
-    a: "Haan! Upar 5-question ka Live Demo bina login ke try karo. Signup karne par 3 din ka free trial milta hai jisme saare features check kar sakte ho.",
+    q: "Kya pehle free me test try kar sakte hain? 3-day trial ke baad kya hoga?",
+    a: "Haan! Upar 5-question ka Live Demo bina login try karo. Signup par 3 din sab kuch unlimited free milta hai. Trial ke baad bhi roz 1 Daily Test, 1 Mixed PYQ, 1 Current Affairs set, Weekly Sunday Exam aur Videos hamesha FREE rehte hain!",
   },
   {
     q: "Kya questions Hindi aur English dono me hote hain?",
@@ -316,7 +316,7 @@ export default function LandingPage() {
             No Hidden Charges. No Auto-Debit.
           </h2>
           <p className="mt-2 text-xs sm:text-sm text-slate-500 font-medium">
-            Pehle 3 din free trial use karo. Achha lage tabhi Razorpay se safely upgrade karo.
+            3 din poora free trial + uske baad bhi roz free tests. Unlimited PYQ, Weak Bank aur Warrior Battle ke liye sirf ₹49/month.
           </p>
         </div>
 

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useAuthState } from "react-firebase-hooks/auth";
 import { cleanOptionText, cleanOptionTranslation } from "@/lib/question-options";
+import UpgradeLimitCard from "@/components/UpgradeLimitCard";
 
 type Question = {
   id: string;
@@ -59,6 +60,7 @@ export default function WeakPage() {
   const [mastered, setMastered] = useState(0);
 
   const [locked, setLocked] = useState(false);
+  const [savedWeakCount, setSavedWeakCount] = useState(0);
   const [user, authLoading, authError] = useAuthState(auth);
   const [hadQuestionsInitially, setHadQuestionsInitially] = useState(false);
 
@@ -80,7 +82,12 @@ export default function WeakPage() {
 
         if (!trialStatus.hasAccess) {
           setLocked(true);
-          setLoading(false);
+          void getDocs(
+            query(collection(db, "weak_questions"), where("userId", "==", user.uid))
+          )
+            .then((weakSnap) => setSavedWeakCount(weakSnap.size))
+            .catch(() => setSavedWeakCount(0))
+            .finally(() => setLoading(false));
           return;
         }
 
@@ -233,37 +240,21 @@ export default function WeakPage() {
 
   if (locked) {
     return (
-      <div className="min-h-screen bg-slate-50/50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-7 shadow-xl text-center">
-          <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-amber-500/30">
-            <Lock size={26} className="text-white" />
-          </div>
-
-          <h1 className="text-xl font-black text-slate-900">
-            Weak Practice is Premium
-          </h1>
-
-          <p className="text-slate-500 text-sm mt-2 leading-relaxed">
-            Your free trial has ended. Unlock unlimited Weak Practice,
-            Warrior Battleground, the Leaderboard, and every premium feature
-            with SoniLearn Premium.
-          </p>
-
-          <button
-            onClick={() => router.push("/premium")}
-            className="w-full mt-6 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold h-12 rounded-xl text-sm shadow-md flex items-center justify-center gap-2"
-          >
-            <Crown size={16} /> Unlock Premium — ₹49/month
-          </button>
-
-          <button
-            onClick={() => router.push("/")}
-            className="w-full mt-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold h-11 rounded-xl text-xs uppercase tracking-wider"
-          >
-            Go Back
-          </button>
-        </div>
-      </div>
+      <UpgradeLimitCard
+        highlightBadge={
+          savedWeakCount > 0
+            ? `Aapke ${savedWeakCount} Galat Sawal Saved Hain!`
+            : "Smart Revision • Pass Feature"
+        }
+        title="Apni Galtiyan Revise Karo — Score Badhao"
+        description={
+          savedWeakCount > 0
+            ? `Tests dete waqt aapke ${savedWeakCount} galat/skipped sawal Weak Bank me save hue hain. Inhe revise karne aur exam me galti dobara na karne ke liye ₹49/month Pass unlock karo.`
+            : "Tests me hone wali sabhi galtiyan yahan automatically save hoti hain. Weak Topic Revision, Warrior Battle aur unlimited PYQ ke liye ₹49/month Pass unlock karo."
+        }
+        onBack={() => router.push("/")}
+        backLabel="Back to Dashboard"
+      />
     );
   }
 

@@ -34,7 +34,9 @@ import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import { Timer, CheckCircle, ArrowLeft, ArrowRight, Flag, ScrollText, Lock, Crown, Calendar, Layers, Sparkles } from "lucide-react";
 import { checkTrialStatus } from "@/lib/trial-check";
+import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
 import TestResultAnalysis from "@/components/TestResultAnalysis";
+import UpgradeLimitCard from "@/components/UpgradeLimitCard";
 
 interface Question {
   id: string;
@@ -166,6 +168,9 @@ export default function PYQPage() {
   const [selectedShift, setSelectedShift] = useState("All Shifts");
 
   const [rawDocsData, setRawDocsData] = useState<any[]>([]);
+  const [hasFullAccess, setHasFullAccess] = useState(true);
+  const [freePyqUsedToday, setFreePyqUsedToday] = useState(0);
+  const [lockReason, setLockReason] = useState<"daily-limit" | "filters">("daily-limit");
 
   const [user, authLoading, authError] = useAuthState(auth);
 
@@ -216,9 +221,12 @@ export default function PYQPage() {
         const data = snap.data();
 
         const trialStatus = checkTrialStatus(data);
+        setHasFullAccess(trialStatus.hasAccess);
+
         if (!trialStatus.hasAccess) {
-          setPhase("locked");
-          return;
+          void canUseFreeQuota(user.uid, "pyq").then((quota) => {
+            setFreePyqUsedToday(quota.used);
+          });
         }
 
         const exam = data?.targetExam?.trim();
@@ -319,6 +327,24 @@ export default function PYQPage() {
   // STEP 2 — START TEST WITH ACTIVE FILTERS
   const startPYQSet = async () => {
     try {
+      if (!hasFullAccess && user?.uid) {
+        const isUsingPremiumFilter =
+          selectedYear !== "All Years" || selectedShift !== "All Shifts";
+        if (isUsingPremiumFilter) {
+          setLockReason("filters");
+          setPhase("locked");
+          return;
+        }
+
+        const quota = await canUseFreeQuota(user.uid, "pyq");
+        setFreePyqUsedToday(quota.used);
+        if (!quota.allowed) {
+          setLockReason("daily-limit");
+          setPhase("locked");
+          return;
+        }
+      }
+
       setPhase("loading");
       setError("");
       setQuestions([]);
@@ -450,6 +476,11 @@ export default function PYQPage() {
         createdAt: serverTimestamp(),
       });
 
+      if (!hasFullAccess && activeUserId !== "guest") {
+        recordFreeAttemptUsed(activeUserId, "pyq");
+        setFreePyqUsedToday((prev) => prev + 1);
+      }
+
       const weakQuestionsToLog = questions.flatMap((q, i) => {
         const selectedAnswer = (answers[i] || "").trim();
 
@@ -501,33 +532,28 @@ export default function PYQPage() {
     );
   }
 
-  // LOCKED SCREEN UI
+  // LOCKED SCREEN UI (SMART FREEMIUM)
   if (phase === "locked") {
     return (
-      <div className="min-h-screen bg-slate-50/50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-7 shadow-xl text-center">
-          <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-amber-500/30">
-            <Lock size={26} className="text-white" />
-          </div>
-          <h1 className="text-xl font-black text-slate-900">PYQ Practice is Premium</h1>
-          <p className="text-slate-500 text-sm mt-2 leading-relaxed">
-            Your free trial has ended. Unlock unlimited PYQ Practice, 2016-2026 Shift Papers, Warrior Battle, and Leaderboard with SoniLearn Premium.
-          </p>
-
-          <button
-            onClick={() => router.push("/premium")}
-            className="w-full mt-6 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold h-12 rounded-xl text-sm shadow-md flex items-center justify-center gap-2"
-          >
-            <Crown size={16} /> Unlock Premium — ₹49/month
-          </button>
-          <button
-            onClick={() => router.push("/")}
-            className="w-full mt-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold h-11 rounded-xl text-xs uppercase tracking-wider"
-          >
-            Go Back
-          </button>
-        </div>
-      </div>
+      <UpgradeLimitCard
+        highlightBadge={
+          lockReason === "filters"
+            ? "Year & Shift Filter • Pass Feature"
+            : "Aaj ka 1 Free PYQ Set Complete"
+        }
+        title={
+          lockReason === "filters"
+            ? "2016–2026 Year & Shift PYQs Unlock Karo"
+            : "Unlimited PYQ Practice Unlock Karo"
+        }
+        description={
+          lockReason === "filters"
+            ? "Free Mode me 'All Years • All Shifts' mixed PYQ set roz 1 baar free milta hai. Specific year aur shift wise real papers ke liye ₹49/month Pass lo."
+            : "Aaj ka 1 Free PYQ set ho chuka hai. Unlimited PYQ papers, explanations aur Weak Topic revision ke liye ₹49/month Pass unlock karo."
+        }
+        onBack={() => setPhase("intro")}
+        backLabel="Back to PYQ"
+      />
     );
   }
 
@@ -567,6 +593,18 @@ export default function PYQPage() {
               {TOTAL_QUESTIONS} Questions • Real Exam Mode • {testDuration.label}
             </p>
             <p className="text-indigo-700 text-xs font-bold mb-4">{testDuration.badge}</p>
+            {!hasFullAccess && (
+              <div className="mb-5 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-left text-xs">
+                <p className="font-bold text-indigo-900">
+                  {freePyqUsedToday === 0
+                    ? "🎁 Free Mode: Aaj 1 Mixed PYQ Set (All Years • All Shifts) bilkul FREE!"
+                    : "✅ Aaj ka 1 Free PYQ Set complete — unlimited papers ke liye ₹49/mo Pass lo."}
+                </p>
+                <p className="text-[11px] font-medium text-indigo-700 mt-0.5">
+                  Specific Year &amp; Shift filter Full Pass me unlocked rehte hain.
+                </p>
+              </div>
+            )}
 
             {/* 1. YEAR SELECTOR (Guaranteed 2016 - 2026 Display) */}
             <div className="text-left mb-5">

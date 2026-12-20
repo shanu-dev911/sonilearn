@@ -34,7 +34,10 @@ import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import { Timer, CheckCircle, ArrowLeft, ArrowRight, Flag, BookOpen } from "lucide-react";
 import { getSubjectsForExam } from "@/lib/examSubjects";
+import { checkTrialStatus } from "@/lib/trial-check";
+import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
 import TestResultAnalysis from "@/components/TestResultAnalysis";
+import UpgradeLimitCard from "@/components/UpgradeLimitCard";
 
 interface Question {
   id: string;
@@ -53,6 +56,7 @@ interface Question {
 
 type Phase =
   | "loading"
+  | "limit-reached"
   | "subject-select"
   | "quiz"
   | "submitting"
@@ -110,6 +114,8 @@ export default function DailyChallengePage() {
 
   const [availableSubjects, setAvailableSubjects] = useState<string[]>([]);
   const [selectedSubject, setSelectedSubject] = useState("");
+  const [hasFullAccess, setHasFullAccess] = useState(true);
+  const [freeTestsUsedToday, setFreeTestsUsedToday] = useState(0);
 
   const normalizeTargetExam = (exam: string) => {
     const cleaned = exam.trim();
@@ -146,13 +152,13 @@ export default function DailyChallengePage() {
     if (authLoading) return;
 
     if (authError) {
-      setError("Authentication layer missing verification sync.");
+      setError("Login verify karne me dikkat aayi. Kripya dubara try karein.");
       setPhase("result");
       return;
     }
 
     if (!user) {
-      setError("Active operational token required. Please log in.");
+      setError("Daily Practice Test ke liye kripya pehle login karein.");
       setPhase("result");
       return;
     }
@@ -163,15 +169,25 @@ export default function DailyChallengePage() {
       userRef,
       (snap) => {
         if (!snap.exists()) {
-          setError("User schematic properties missing from database.");
+          setError("Aapka profile nahi mila. Kripya profile complete karein.");
           setPhase("result");
           return;
         }
 
-        const exam = snap.data()?.targetExam?.trim();
+        const data = snap.data();
+        const trial = checkTrialStatus(data);
+        setHasFullAccess(trial.hasAccess);
+
+        if (!trial.hasAccess) {
+          void canUseFreeQuota(user.uid, "daily").then((quota) => {
+            setFreeTestsUsedToday(quota.used);
+          });
+        }
+
+        const exam = data?.targetExam?.trim();
 
         if (!exam) {
-          setError("Configuration error: No target track set on profile routing module.");
+          setError("Profile me Target Exam set nahi hai. Kripya exam select karein.");
           setPhase("result");
           return;
         }
@@ -180,7 +196,7 @@ export default function DailyChallengePage() {
       },
       (err) => {
         console.error(err);
-        setError("Telemetry connection failure during profile resolution.");
+        setError("Profile load nahi ho saka. Internet check karke retry karein.");
         setPhase("result");
       }
     );
@@ -230,6 +246,15 @@ export default function DailyChallengePage() {
   // STEP 2 — LOAD QUESTIONS FOR SELECTED SUBJECT
   const startQuizForSubject = async (subject: string) => {
     try {
+      if (!hasFullAccess && user?.uid) {
+        const quota = await canUseFreeQuota(user.uid, "daily");
+        setFreeTestsUsedToday(quota.used);
+        if (!quota.allowed) {
+          setPhase("limit-reached");
+          return;
+        }
+      }
+
       setSelectedSubject(subject);
       setPhase("loading");
       setError("");
@@ -370,8 +395,14 @@ export default function DailyChallengePage() {
         total: questions.length,
         examTrack: targetExam,
         subject: selectedSubject,
+        mode: "daily",
         createdAt: serverTimestamp(),
       });
+
+      if (!hasFullAccess && activeUserId !== "guest") {
+        recordFreeAttemptUsed(activeUserId, "daily");
+        setFreeTestsUsedToday((prev) => prev + 1);
+      }
 
       // 2. Commit Weak Questions Log
       const weakQuestionsToLog = questions.flatMap((q, i) => {
@@ -424,6 +455,19 @@ export default function DailyChallengePage() {
     );
   }
 
+  // DAILY FREE LIMIT REACHED (SMART FREEMIUM)
+  if (phase === "limit-reached") {
+    return (
+      <UpgradeLimitCard
+        highlightBadge="Aaj ka 1 Free Daily Test Complete"
+        title="Unlimited Daily Tests Unlock Karo"
+        description="Free Mode me aap roz 1 Daily Practice Test bilkul free de sakte ho. Sabhi subjects ke unlimited daily tests, PYQ papers aur Weak Topic revision ke liye Full Pass lo."
+        onBack={() => setPhase("subject-select")}
+        backLabel="Back to Subjects"
+      />
+    );
+  }
+
   // SUBJECT SELECTION SCREEN
   if (phase === "subject-select") {
     return (
@@ -450,7 +494,23 @@ export default function DailyChallengePage() {
         <div className="max-w-2xl mx-auto px-4 mt-8">
           <h2 className="text-xl font-black text-slate-900 mb-1">Choose a Subject</h2>
           <p className="text-slate-500 text-sm mb-2">Ek subject select karo, {TOTAL_QUESTIONS} verified questions milenge practice ke liye.</p>
-          <p className="text-amber-700 text-xs font-bold mb-6">{TEST_DURATION.label} · {TEST_DURATION.badge}</p>
+          <p className="text-amber-700 text-xs font-bold mb-4">{TEST_DURATION.label} · {TEST_DURATION.badge}</p>
+          {!hasFullAccess && (
+            <div className="mb-5 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-blue-900">
+                {freeTestsUsedToday === 0
+                  ? "🎁 Aaj ka 1 Free Daily Test baki hai!"
+                  : "✅ Aaj ka 1 Free Daily Test complete — kal naya free test milega."}
+              </span>
+              <button
+                type="button"
+                onClick={() => router.push("/premium")}
+                className="font-black text-blue-700 underline"
+              >
+                Unlimited — ₹49/mo
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {availableSubjects.map((subject) => (

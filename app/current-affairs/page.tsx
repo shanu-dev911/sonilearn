@@ -34,6 +34,8 @@ import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import { Timer, CheckCircle, CheckCircle2, XCircle, ArrowLeft, ArrowRight, Flag, Newspaper, BookOpen, Calendar, Lock, Crown } from "lucide-react";
 import { checkTrialStatus } from "@/lib/trial-check";
+import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
+import UpgradeLimitCard from "@/components/UpgradeLimitCard";
 
 interface Question {
   id: string;
@@ -106,6 +108,8 @@ export default function CurrentAffairsPage() {
   const [score, setScore] = useState(0);
   const [error, setError] = useState("");
   const [poolSize, setPoolSize] = useState(0);
+  const [hasFullAccess, setHasFullAccess] = useState(true);
+  const [freeCaUsedToday, setFreeCaUsedToday] = useState(0);
   const [user, authLoading, authError] = useAuthState(auth);
 
   const q = useMemo(() => {
@@ -147,10 +151,12 @@ export default function CurrentAffairsPage() {
       (snap) => {
         const data = snap.exists() ? snap.data() : null;
         const trialStatus = checkTrialStatus(data);
+        setHasFullAccess(trialStatus.hasAccess);
 
         if (!trialStatus.hasAccess) {
-          setPhase("locked");
-          return;
+          void canUseFreeQuota(user.uid, "current-affairs").then((quota) => {
+            setFreeCaUsedToday(quota.used);
+          });
         }
 
         checkAvailability();
@@ -194,8 +200,18 @@ export default function CurrentAffairsPage() {
   };
 
   // STEP 2 — LOAD QUESTIONS
+  // STEP 2 — START SET (CHECK DAILY FREE LIMIT)
   const startSet = async () => {
     try {
+      if (!hasFullAccess && user?.uid) {
+        const quota = await canUseFreeQuota(user.uid, "current-affairs");
+        setFreeCaUsedToday(quota.used);
+        if (!quota.allowed) {
+          setPhase("locked");
+          return;
+        }
+      }
+
       setPhase("loading");
       setError("");
       setQuestions([]);
@@ -316,6 +332,11 @@ export default function CurrentAffairsPage() {
         createdAt: serverTimestamp(),
       });
 
+      if (!hasFullAccess && activeUserId !== "guest") {
+        recordFreeAttemptUsed(activeUserId, "current-affairs");
+        setFreeCaUsedToday((prev) => prev + 1);
+      }
+
       const weakQuestionsToLog = questions.flatMap((q, i) => {
         const selectedAnswer = (answers[i] || "").trim();
         if (selectedAnswer === q.answer) return [];
@@ -327,6 +348,8 @@ export default function CurrentAffairsPage() {
           optionsEn: q.optionsEn,
           optionsHi: q.optionsHi,
           correctAnswer: q.answer,
+          explanationEn: q.explanationEn || "",
+          explanationHi: q.explanationHi || "",
           topic: "Current Affairs",
           timestamp: serverTimestamp(),
         }];
@@ -360,33 +383,16 @@ export default function CurrentAffairsPage() {
     );
   }
 
-  // 🔒 LOCKED SCREEN UI
+  // 🔒 LOCKED SCREEN UI (SMART FREEMIUM)
   if (phase === "locked") {
     return (
-      <div className="min-h-screen bg-slate-50/50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-7 shadow-xl text-center">
-          <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-amber-500/30">
-            <Lock size={26} className="text-white" />
-          </div>
-          <h1 className="text-xl font-black text-slate-900">Current Affairs is Premium</h1>
-          <p className="text-slate-500 text-sm mt-2 leading-relaxed">
-            Your free trial has ended. Unlock unlimited Current Affairs, PYQ Practice, Warrior Battleground, Leaderboard, and every premium feature with SoniLearn Premium.
-          </p>
-
-          <button
-            onClick={() => router.push("/premium")}
-            className="w-full mt-6 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold h-12 rounded-xl text-sm shadow-md flex items-center justify-center gap-2"
-          >
-            <Crown size={16} /> Unlock Premium — ₹49/month
-          </button>
-          <button
-            onClick={() => router.push("/")}
-            className="w-full mt-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold h-11 rounded-xl text-xs uppercase tracking-wider"
-          >
-            Go Back
-          </button>
-        </div>
-      </div>
+      <UpgradeLimitCard
+        highlightBadge="Aaj ka 1 Free Current Affairs Set Complete"
+        title="Unlimited Current Affairs Unlock Karo"
+        description="Free Mode me roz 1 latest Current Affairs set bilkul free milta hai. Unlimited revision sets, PYQ Papers aur Weak Topic Bank ke liye ₹49/month Pass lo."
+        onBack={() => setPhase("intro")}
+        backLabel="Go Back"
+      />
     );
   }
 
@@ -422,9 +428,18 @@ export default function CurrentAffairsPage() {
               {TOTAL_QUESTIONS} questions, {TEST_DURATION.label} — with explanations and exam relevance shown after every answer.
             </p>
             <p className="text-emerald-700 text-xs font-bold mb-4">{TEST_DURATION.badge}</p>
-            <p className="text-slate-400 text-xs mb-6">
+            <p className="text-slate-400 text-xs mb-4">
               {poolSize}+ questions in the bank • fresh random mix every attempt
             </p>
+            {!hasFullAccess && (
+              <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs">
+                <p className="font-bold text-emerald-900">
+                  {freeCaUsedToday === 0
+                    ? "🎁 Free Mode: Aaj 1 Current Affairs Set bilkul FREE!"
+                    : "✅ Aaj ka 1 Free Set complete — unlimited sets ke liye ₹49/mo Pass lo."}
+                </p>
+              </div>
+            )}
 
             <button
               onClick={startSet}
