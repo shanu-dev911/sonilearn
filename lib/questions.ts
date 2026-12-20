@@ -12,7 +12,7 @@ export const officialQuestions: any = {
     "SSC MTS": [
         {
             q_en: "Which planet is known as the Red Planet?",
-            q_hi: "किस ग्रह को लाल ग्रह के नाम se जाना जाता है?",
+            q_hi: "किस ग्रह को लाल ग्रह के नाम से जाना जाता है?",
             options: ["Venus", "Mars", "Jupiter", "Saturn"],
             correctIndex: 1,
             explanation: "Mars is known as the Red Planet due to iron oxide on its surface."

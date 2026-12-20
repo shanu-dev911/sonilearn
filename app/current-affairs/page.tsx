@@ -36,6 +36,7 @@ import { Timer, CheckCircle, CheckCircle2, XCircle, ArrowLeft, ArrowRight, Flag,
 import { checkTrialStatus } from "@/lib/trial-check";
 import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
 import UpgradeLimitCard from "@/components/UpgradeLimitCard";
+import { dedupeByQuestionText, isQualityQuestion } from "@/lib/question-quality";
 
 interface Question {
   id: string;
@@ -253,6 +254,9 @@ export default function CurrentAffairsPage() {
         const rawOptHi = [data.optionAHi, data.optionBHi, data.optionCHi, data.optionDHi]
           .map((translation, index) => cleanOptionTranslation(String(translation || ""), rawOptEn[index]));
 
+        const resolvedAnsText = cleanOptionText(String(answerValue || ""));
+        if (!isQualityQuestion(data, rawOptEn, resolvedAnsText)) return;
+
         const correctIndex = ["A", "B", "C", "D"].indexOf(answerKey);
         const { newOptEn, newOptHi, newCorrectText } = shuffleQuestionOptions(
           rawOptEn,
@@ -275,7 +279,7 @@ export default function CurrentAffairsPage() {
         });
       });
 
-      arr = fisherYatesShuffle(arr).slice(0, TOTAL_QUESTIONS);
+      arr = fisherYatesShuffle(dedupeByQuestionText(arr)).slice(0, TOTAL_QUESTIONS);
 
       if (arr.length === 0) {
         setError("No verified Current Affairs questions found.");

@@ -23,6 +23,13 @@ import { auth, db } from "@/lib/firebase-client";
 import { cleanOptionText, cleanOptionTranslation } from "@/lib/question-options";
 import { formatTimer } from "@/lib/timer-config";
 import TestResultAnalysis, { ReviewQuestionItem } from "@/components/TestResultAnalysis";
+import RichQuestionText from "@/components/RichQuestionText";
+import {
+  canonicalSubjectName,
+  dedupeByQuestionText,
+  expandExamFilters,
+  isQualityQuestion,
+} from "@/lib/question-quality";
 import {
   ArrowLeft,
   ArrowRight,
@@ -51,11 +58,7 @@ function shuffle<T>(items: T[]): T[] {
 }
 
 function normalizeTargetExam(exam: string): string[] {
-  const cleaned = exam.trim();
-  const underscored = cleaned.replace(/\s+/g, "_");
-  return Array.from(
-    new Set([cleaned, underscored, underscored.toUpperCase(), underscored.toLowerCase()])
-  );
+  return expandExamFilters(exam);
 }
 
 export default function SundayExamPage() {
@@ -147,7 +150,7 @@ export default function SundayExamPage() {
           const answerKey = String(data.answer || "").trim().toUpperCase();
           const keyIndex = ["A", "B", "C", "D"].indexOf(answerKey);
           const correctText = keyIndex >= 0 ? opts[keyIndex] : cleanOptionText(String(data.answer || ""));
-          if (!correctText || !opts.includes(correctText)) return;
+          if (!isQualityQuestion(data, opts, correctText)) return;
 
           const rawHi = [data.optionAHi, data.optionBHi, data.optionCHi, data.optionDHi].map(
             (translation, idx) => cleanOptionTranslation(String(translation || ""), opts[idx])
@@ -162,13 +165,13 @@ export default function SundayExamPage() {
             optionsEn: opts,
             optionsHi: rawHi,
             answer: correctText,
-            topic: String(data.subject || data.topic || targetExam || "Mixed"),
+            topic: canonicalSubjectName(data.subject || data.topic || targetExam || "Mixed"),
             explanationEn: String(data.explanationEn || data.explanation || ""),
             explanationHi: String(data.explanationHi || data.explanationHindi || ""),
           });
         });
 
-        const selectedQs = shuffle(parsed).slice(0, MAX_QUESTIONS);
+        const selectedQs = shuffle(dedupeByQuestionText(parsed)).slice(0, MAX_QUESTIONS);
         if (selectedQs.length === 0) {
           setLoadError("Abhi live exam ke liye questions available nahi hain. Kripya thodi der baad try karein.");
         } else {
@@ -491,11 +494,11 @@ export default function SundayExamPage() {
           </div>
 
           <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
-            {q.questionEn}
+            <RichQuestionText text={q.questionEn || q.question} />
           </h2>
           {q.questionHi && (
             <p className="mt-2 pt-2 border-t border-slate-100 text-base font-medium text-slate-700 leading-relaxed font-hindi">
-              {q.questionHi}
+              <RichQuestionText text={q.questionHi} />
             </p>
           )}
 

@@ -38,6 +38,13 @@ import { checkTrialStatus } from "@/lib/trial-check";
 import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
 import TestResultAnalysis from "@/components/TestResultAnalysis";
 import UpgradeLimitCard from "@/components/UpgradeLimitCard";
+import RichQuestionText from "@/components/RichQuestionText";
+import {
+  canonicalSubjectName,
+  dedupeByQuestionText,
+  expandExamFilters,
+  isQualityQuestion,
+} from "@/lib/question-quality";
 
 interface Question {
   id: string;
@@ -117,18 +124,7 @@ export default function DailyChallengePage() {
   const [hasFullAccess, setHasFullAccess] = useState(true);
   const [freeTestsUsedToday, setFreeTestsUsedToday] = useState(0);
 
-  const normalizeTargetExam = (exam: string) => {
-    const cleaned = exam.trim();
-    const underscored = cleaned.replace(/\s+/g, "_");
-    return Array.from(
-      new Set([
-        cleaned,
-        underscored,
-        underscored.toUpperCase(),
-        underscored.toLowerCase(),
-      ])
-    );
-  };
+  const normalizeTargetExam = (exam: string) => expandExamFilters(exam);
 
   const q = useMemo(() => {
     return (
@@ -314,6 +310,11 @@ export default function DailyChallengePage() {
         const rawOptHi = [data.optionAHi, data.optionBHi, data.optionCHi, data.optionDHi]
           .map((translation, index) => cleanOptionTranslation(String(translation || ""), rawOptEn[index]));
 
+        const resolvedAnsText = cleanOptionText(String(answerValue || ""));
+        if (!isQualityQuestion(data, rawOptEn, resolvedAnsText)) {
+          return;
+        }
+
         const correctIndex = ["A", "B", "C", "D"].indexOf(answerKey);
 
         const { newOptEn, newOptHi, newCorrectText } = shuffleQuestionOptions(
@@ -332,13 +333,13 @@ export default function DailyChallengePage() {
           optionsHi: newOptHi,
           answer: newCorrectText,
           examName: data.exam || targetExam,
-          topic: data.subject || data.topic || targetExam,
+          topic: canonicalSubjectName(data.subject || data.topic || targetExam),
           explanationEn: data.explanationEn || data.explanation || "",
           explanationHi: data.explanationHi || data.explanationHindi || "",
         });
       });
 
-      arr = arr
+      arr = dedupeByQuestionText(arr)
         .sort(() => Math.random() - 0.5)
         .slice(0, TOTAL_QUESTIONS);
 
@@ -644,13 +645,13 @@ export default function DailyChallengePage() {
 
           <div className="mb-6">
             <h2 className="text-xl font-black leading-relaxed text-slate-900 tracking-tight mb-4">
-              {q.questionEn || q.question}
+              <RichQuestionText text={q.questionEn || q.question} />
             </h2>
             {q.questionHi && (
               <>
                 <div className="border-t border-slate-200 my-4"></div>
                 <h2 className="text-xl font-bold leading-relaxed text-slate-700 tracking-tight font-hindi">
-                  {q.questionHi}
+                  <RichQuestionText text={q.questionHi} />
                 </h2>
               </>
             )}

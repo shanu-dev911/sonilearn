@@ -10,6 +10,7 @@ import {
   Trophy,
   XCircle,
 } from "lucide-react";
+import RichQuestionText from "@/components/RichQuestionText";
 
 export interface ReviewQuestionItem {
   id: string;
@@ -267,11 +268,11 @@ export default function TestResultAnalysis({
 
                     <div>
                       <p className="text-sm font-bold text-slate-900 leading-relaxed">
-                        {q.questionEn || q.question}
+                        <RichQuestionText text={q.questionEn || q.question} />
                       </p>
                       {q.questionHi && (
                         <p className="mt-1 text-sm font-medium text-slate-600 leading-relaxed font-hindi">
-                          {q.questionHi}
+                          <RichQuestionText text={q.questionHi} />
                         </p>
                       )}
                     </div>

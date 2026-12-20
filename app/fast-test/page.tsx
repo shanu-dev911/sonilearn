@@ -23,6 +23,11 @@ import { cleanOptionText, cleanOptionTranslation } from "@/lib/question-options"
 import { getExamTestConfig, formatTimer } from "@/lib/timer-config";
 import { useCountdownTimer } from "@/lib/useCountdownTimer";
 import UpgradeLimitCard from "@/components/UpgradeLimitCard";
+import {
+  dedupeByQuestionText,
+  expandExamFilters,
+  isQualityQuestion,
+} from "@/lib/question-quality";
 
 type Question = {
   id: string;
@@ -41,20 +46,7 @@ type Phase = "loading" | "locked" | "subject-select" | "quiz" | "submitting" | "
 const TOTAL_QUESTIONS = 10;
 const TEST_DURATION = getExamTestConfig("battleground", undefined, TOTAL_QUESTIONS);
 
-const normalizeExam = (exam: string) => {
-  const cleaned = exam.trim();
-  const underscored = cleaned.replace(/\s+/g, "_");
-  return Array.from(
-    new Set([
-      cleaned,
-      cleaned.toUpperCase(),
-      cleaned.toLowerCase(),
-      underscored,
-      underscored.toUpperCase(),
-      underscored.toLowerCase(),
-    ])
-  );
-};
+const normalizeExam = (exam: string) => expandExamFilters(exam);
 
 const normalizeValue = (value: unknown) =>
   String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -104,11 +96,8 @@ function getCorrectAnswer(data: Record<string, any>, options: string[]) {
 
 function isCompleteQuestion(data: Record<string, any>) {
   const options = getQuestionOptions(data);
-  return Boolean(
-    (data.questionEn || data.questionText || data.question) &&
-    options.every(Boolean) &&
-    getCorrectAnswer(data, options)
-  );
+  const answer = getCorrectAnswer(data, options);
+  return isQualityQuestion(data, options, answer);
 }
 
 // 🎯 STRONG RUNTIME RESHUFFLE — double-pass Fisher-Yates using crypto randomness
@@ -296,7 +285,7 @@ export default function FastTestPage() {
         };
       });
 
-      arr = arr.sort(() => Math.random() - 0.5).slice(0, TOTAL_QUESTIONS);
+      arr = dedupeByQuestionText(arr).sort(() => Math.random() - 0.5).slice(0, TOTAL_QUESTIONS);
 
       if (arr.length === 0) {
         setError(`No complete questions are available for ${category} in ${targetExam} yet.`);

@@ -37,6 +37,13 @@ import { checkTrialStatus } from "@/lib/trial-check";
 import { canUseFreeQuota, recordFreeAttemptUsed } from "@/lib/freemium";
 import TestResultAnalysis from "@/components/TestResultAnalysis";
 import UpgradeLimitCard from "@/components/UpgradeLimitCard";
+import RichQuestionText from "@/components/RichQuestionText";
+import {
+  canonicalSubjectName,
+  dedupeByQuestionText,
+  expandExamFilters,
+  isQualityQuestion,
+} from "@/lib/question-quality";
 
 interface Question {
   id: string;
@@ -114,18 +121,7 @@ function shuffleQuestionOptions(optEn: string[], optHi: string[], correctIndex: 
   return { newOptEn, newOptHi, newCorrectText };
 }
 
-const normalizeTargetExam = (exam: string) => {
-  const cleaned = exam.trim();
-  const underscored = cleaned.replace(/\s+/g, "_");
-  return Array.from(
-    new Set([
-      cleaned,
-      underscored,
-      underscored.toUpperCase(),
-      underscored.toLowerCase(),
-    ])
-  );
-};
+const normalizeTargetExam = (exam: string) => expandExamFilters(exam);
 
 const getAnswerKey = (answer: unknown, options: string[]) => {
   const normalizedAnswer = cleanOptionText(String(answer ?? "").trim());
@@ -162,9 +158,9 @@ export default function PYQPage() {
   // Dynamic Filters (With 2016-2026 Guaranteed Display)
   const [availableSubjects, setAvailableSubjects] = useState<string[]>([]);
   const [selectedSubject, setSelectedSubject] = useState("All Subjects");
-  const [availableYears, setAvailableYears] = useState<string[]>(ALL_EXAM_YEARS);
+  const [availableYears, setAvailableYears] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState("All Years");
-  const [availableShifts, setAvailableShifts] = useState<string[]>(DEFAULT_SHIFTS);
+  const [availableShifts, setAvailableShifts] = useState<string[]>(["All Shifts"]);
   const [selectedShift, setSelectedShift] = useState("All Shifts");
 
   const [rawDocsData, setRawDocsData] = useState<any[]>([]);
@@ -275,29 +271,25 @@ export default function PYQPage() {
         const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         setRawDocsData(docs);
 
-        // Extract Subjects from docs
+        // Extract clean canonical Subjects from docs
         const subjects: string[] = Array.from(
           new Set<string>(
             docs
-              .map((data: any) => String(data.subject || data.topic || "").trim())
-              .filter((s: string): s is string => s.length > 0)
+              .map((data: any) => canonicalSubjectName(data.subject || data.topic || ""))
+              .filter((s: string): s is string => s.length > 0 && s !== "General")
           )
         ).sort();
 
-        // Extract any DB years and merge with standard 2016-2026
+        // Extract ONLY years that actually have verified questions (no fake empty buttons!)
         const dbYears: string[] = Array.from(
           new Set<string>(
             docs
               .map((data: any) => String(data.year || "").trim())
-              .filter((y: string): y is string => y.length > 0)
+              .filter((y: string): y is string => /^\d{4}$/.test(y))
           )
-        );
+        ).sort((a, b) => Number(b) - Number(a));
 
-        const mergedYears = Array.from(new Set([...ALL_EXAM_YEARS, ...dbYears])).sort(
-          (a, b) => Number(b) - Number(a)
-        );
-
-        // Extract Shifts from docs or keep default shifts
+        // Extract ONLY shifts that actually exist in DB
         const dbShifts: string[] = Array.from(
           new Set<string>(
             docs
@@ -306,11 +298,11 @@ export default function PYQPage() {
           )
         ).sort();
 
-        const mergedShifts = Array.from(new Set(["All Shifts", ...DEFAULT_SHIFTS.slice(1), ...dbShifts]));
+        const mergedShifts = ["All Shifts", ...dbShifts];
 
         setPoolSize(snap.size);
         setAvailableSubjects(subjects);
-        setAvailableYears(mergedYears);
+        setAvailableYears(dbYears);
         setAvailableShifts(mergedShifts);
 
         setPhase("intro");
@@ -369,9 +361,10 @@ export default function PYQPage() {
         const allOptionsPresent = rawOptions.every(Boolean);
 
         if (!primaryText || !allOptionsPresent || !answerValue) return;
+        if (!isQualityQuestion(data, rawOptions, answerValue)) return;
 
-        // Filter by Subject
-        const subject = String(data.subject || data.topic || "").trim();
+        // Filter by Canonical Subject
+        const subject = canonicalSubjectName(data.subject || data.topic || "");
         if (selectedSubject !== "All Subjects" && subject !== selectedSubject) {
           return;
         }
@@ -418,7 +411,7 @@ export default function PYQPage() {
         });
       });
 
-      arr = fisherYatesShuffle(arr).slice(0, TOTAL_QUESTIONS);
+      arr = fisherYatesShuffle(dedupeByQuestionText(arr)).slice(0, TOTAL_QUESTIONS);
 
       if (arr.length === 0) {
         setError(`No questions matched "${selectedYear}" with "${selectedSubject}". Try selecting "All Years" or "All Subjects".`);
@@ -543,7 +536,7 @@ export default function PYQPage() {
         }
         title={
           lockReason === "filters"
-            ? "2016–2026 Year & Shift PYQs Unlock Karo"
+            ? "Year & Shift Wise PYQs Unlock Karo"
             : "Unlimited PYQ Practice Unlock Karo"
         }
         description={
@@ -587,7 +580,7 @@ export default function PYQPage() {
             </div>
             <h2 className="text-xl font-black text-slate-900 mb-1">Authentic PYQ Practice</h2>
             <p className="text-slate-500 text-xs sm:text-sm leading-relaxed mb-1">
-              Select Year (2016–2026), Shift and Subject to practice exactly like real exam environment.
+              Available Year, Shift aur Subject choose karke real exam environment me practice karo.
             </p>
             <p className="text-slate-400 text-[11px] mb-6 font-medium">
               {TOTAL_QUESTIONS} Questions • Real Exam Mode • {testDuration.label}
@@ -606,58 +599,62 @@ export default function PYQPage() {
               </div>
             )}
 
-            {/* 1. YEAR SELECTOR (Guaranteed 2016 - 2026 Display) */}
-            <div className="text-left mb-5">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Calendar size={12} className="text-indigo-600" /> Select Exam Year (2016 - 2026)
-                </label>
-                {selectedYear === "2026" && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <Sparkles size={10} /> Latest 2026 Papers
-                  </span>
-                )}
+            {/* 1. YEAR SELECTOR (Only shows years with real verified questions) */}
+            {availableYears.length > 0 && (
+              <div className="text-left mb-5">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <Calendar size={12} className="text-indigo-600" /> Select Available Exam Year
+                  </label>
+                  {selectedYear === "2026" && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <Sparkles size={10} /> Latest 2026 Papers
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
+                  {["All Years", ...availableYears].map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setSelectedYear(yr)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${selectedYear === yr
+                          ? "bg-slate-900 border-slate-900 text-white shadow-sm ring-2 ring-slate-200"
+                          : yr === "2026"
+                            ? "bg-emerald-50/60 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                            : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                    >
+                      {yr === "2026" ? "🔥 2026 (New)" : yr}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
-                {["All Years", ...availableYears].map((yr) => (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => setSelectedYear(yr)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${selectedYear === yr
-                        ? "bg-slate-900 border-slate-900 text-white shadow-sm ring-2 ring-slate-200"
-                        : yr === "2026"
-                          ? "bg-emerald-50/60 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                      }`}
-                  >
-                    {yr === "2026" ? "🔥 2026 (New)" : yr}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
-            {/* 2. SHIFT SELECTOR */}
-            <div className="text-left mb-5">
-              <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-2">
-                <Layers size={12} className="text-indigo-600" /> Select Shift / Paper
-              </label>
-              <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
-                {DEFAULT_SHIFTS.map((sh) => (
-                  <button
-                    key={sh}
-                    type="button"
-                    onClick={() => setSelectedShift(sh)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${selectedShift === sh
-                        ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                      }`}
-                  >
-                    {sh}
-                  </button>
-                ))}
+            {/* 2. SHIFT SELECTOR (Only shows shifts with real verified questions) */}
+            {availableShifts.length > 1 && (
+              <div className="text-left mb-5">
+                <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-2">
+                  <Layers size={12} className="text-indigo-600" /> Select Shift / Paper
+                </label>
+                <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
+                  {availableShifts.map((sh) => (
+                    <button
+                      key={sh}
+                      type="button"
+                      onClick={() => setSelectedShift(sh)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${selectedShift === sh
+                          ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                    >
+                      {sh}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* 3. SUBJECT SELECTOR */}
             <div className="text-left mb-6">
@@ -808,13 +805,13 @@ export default function PYQPage() {
 
           <div className="mb-6">
             <h2 className="text-xl font-black leading-relaxed text-slate-900 tracking-tight mb-4">
-              {q.questionEn || q.question}
+              <RichQuestionText text={q.questionEn || q.question} />
             </h2>
             {q.questionHi && (
               <>
                 <div className="border-t border-slate-200 my-4"></div>
                 <h2 className="text-xl font-bold leading-relaxed text-slate-700 tracking-tight font-hindi">
-                  {q.questionHi}
+                  <RichQuestionText text={q.questionHi} />
                 </h2>
               </>
             )}
